@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PathDrop — paste code, set path, download</title>
+<style>
+  :root{
+    --cream:#FFFCF2;
+    --orange:#EB5E28;
+    --orange-soft:rgba(235,94,40,.14);
+    --ink:#2A211B;
+    --muted:#8A7C6E;
+    --glass:rgba(255,255,255,.5);
+    --stroke:rgba(255,255,255,.85);
+  }
+
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    min-height:100vh;
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink);
+    background:var(--cream);
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+
+  /* ---------- ambient background ---------- */
+  .blobs{position:fixed;inset:0;z-index:-2;overflow:hidden;pointer-events:none;}
+  .blob{position:absolute;border-radius:50%;filter:blur(80px);}
+  .b1{width:560px;height:560px;top:-200px;left:-140px;
+      background:radial-gradient(circle at 35% 35%,rgba(235,94,40,.55),transparent 68%);}
+  .b2{width:680px;height:680px;bottom:-280px;right:-200px;
+      background:radial-gradient(circle at 50% 50%,rgba(255,168,133,.65),transparent 70%);}
+  .b3{width:420px;height:420px;top:38%;left:48%;
+      background:radial-gradient(circle at 50% 50%,rgba(255,214,175,.55),transparent 70%);}
+  .grid-fade{
+    position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background-image:linear-gradient(rgba(235,94,40,.05) 1px,transparent 1px),
+                     linear-gradient(90deg,rgba(235,94,40,.05) 1px,transparent 1px);
+    background-size:44px 44px;
+    mask-image:radial-gradient(circle at 50% 30%,#000 10%,transparent 78%);
+    -webkit-mask-image:radial-gradient(circle at 50% 30%,#000 10%,transparent 78%);
+  }
+
+  /* ---------- shell ---------- */
+  .shell{
+    max-width:1180px;
+    margin:0 auto;
+    padding:46px 24px 90px;
+  }
+
+  header{margin-bottom:30px;}
+  .badge{
+    display:inline-flex;align-items:center;gap:8px;
+    padding:7px 14px;border-radius:999px;
+    background:rgba(255,255,255,.6);
+    border:1px solid var(--stroke);
+    backdrop-filter:blur(14px) saturate(160%);
+    -webkit-backdrop-filter:blur(14px) saturate(160%);
+    font-size:12px;font-weight:600;letter-spacing:.04em;
+    text-transform:uppercase;color:#9A6B4E;
+    box-shadow:0 8px 24px -14px rgba(235,94,40,.6);
+  }
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--orange);
+       box-shadow:0 0 0 4px rgba(235,94,40,.18);animation:pulse 2.4s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  h1{
+    margin:16px 0 10px;
+    font-size:clamp(34px,5vw,52px);
+    line-height:1.02;
+    letter-spacing:-.035em;
+    font-weight:800;
+  }
+  h1 span{
+    background:linear-gradient(120deg,var(--orange),#F79A72);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .sub{margin:0;max-width:56ch;color:var(--muted);font-size:15.5px;line-height:1.6;}
+
+  /* ---------- cards ---------- */
+  .grid{
+    display:grid;
+    grid-template-columns:1.35fr 1fr;
+    gap:22px;
+    margin-top:30px;
+  }
+  @media(max-width:900px){.grid{grid-template-columns:1fr;}}
+
+  .card{
+    position:relative;
+    padding:22px;
+    border-radius:28px;
+    background:linear-gradient(158deg,rgba(255,255,255,.82),rgba(255,255,255,.42));
+    border:1px solid var(--stroke);
+    backdrop-filter:blur(22px) saturate(170%);
+    -webkit-backdrop-filter:blur(22px) saturate(170%);
+    box-shadow:
+      0 30px 60px -34px rgba(90,45,20,.45),
+      inset 0 1px 0 rgba(255,255,255,.95);
+  }
+  .card::after{
+    content:"";position:absolute;inset:0;border-radius:28px;pointer-events:none;
+    background:radial-gradient(120% 70% at 0% 0%,rgba(255,255,255,.7),transparent 55%);
+    opacity:.6;
+  }
+
+  .card-head{
+    display:flex;align-items:center;gap:12px;margin-bottom:16px;position:relative;z-index:1;
+  }
+  .step{
+    display:grid;place-items:center;
+    width:30px;height:30px;border-radius:11px;
+    background:linear-gradient(140deg,#F5763F,var(--orange));
+    color:#fff;font-size:12.5px;font-weight:800;
+    box-shadow:0 8px 18px -8px rgba(235,94,40,.9),inset 0 1px 0 rgba(255,255,255,.45);
+  }
+  .card-head h2{margin:0;font-size:15.5px;font-weight:700;letter-spacing:-.01em;}
+  .spacer{flex:1;}
+
+  .ghost{
+    border:1px solid rgba(235,94,40,.25);
+    background:rgba(255,255,255,.65);
+    color:var(--orange);
+    font:inherit;font-size:12.5px;font-weight:600;
+    padding:6px 13px;border-radius:11px;cursor:pointer;
+    transition:.18s ease;
+  }
+  .ghost:hover{background:rgba(235,94,40,.1);border-color:rgba(235,94,40,.45);}
+
+  /* ---------- textarea ---------- */
+  textarea, input[type=text]{
+    position:relative;z-index:1;
+    width:100%;
+    border:1px solid rgba(235,94,40,.16);
+    background:rgba(255,255,255,.66);
+    border-radius:18px;
+    color:var(--ink);
+    font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    font-size:13.5px;line-height:1.65;
+    padding:16px 18px;
+    outline:none;
+    transition:border-color .2s,box-shadow .2s,background .2s;
+  }
+  textarea{
+    min-height:352px;
+    resize:vertical;
+    display:block;
+    tab-size:2;
+  }
+  textarea::placeholder,input::placeholder{color:#BCAF9F;}
+  textarea:focus,input[type=text]:focus{
+    border-color:rgba(235,94,40,.55);
+    background:rgba(255,255,255,.85);
+    box-shadow:0 0 0 4px rgba(235,94,40,.13);
+  }
+  input[type=text]{
+    padding:15px 17px;
+    font-size:14px;
+  }
+  input.invalid{
+    border-color:rgba(235,94,40,.7);
+    box-shadow:0 0 0 4px rgba(235,94,40,.16);
+  }
+
+  .meta{
+    position:relative;z-index:1;
+    margin-top:10px;font-size:12px;color:var(--muted);
+    font-variant-numeric:tabular-nums;
+    display:flex;gap:8px;flex-wrap:wrap;
+  }
+  .meta b{color:var(--orange);font-weight:700;}
+
+  .hint{
+    position:relative;z-index:1;
+    margin-top:10px;font-size:12.2px;line-height:1.55;color:var(--muted);
+  }
+
+  /* ---------- path preview ---------- */
+  .preview{
+    position:relative;z-index:1;
+    margin-top:16px;
+    padding:14px;
+    border-radius:18px;
+    background:rgba(255,252,242,.75);
+    border:1px dashed rgba(235,94,40,.28);
+    min-height:74px;
+    display:flex;flex-direction:column;gap:10px;justify-content:center;
+  }
+  .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+  .crumb{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:12.2px;
+    padding:4px 9px;border-radius:10px;
+    background:rgba(255,255,255,.9);
+    border:1px solid rgba(235,94,40,.14);
+    color:#7A6A5C;
+    white-space:nowrap;
+  }
+  .crumb.root{color:#A79684;font-style:italic;}
+  .crumb.file{
+    background:rgba(235,94,40,.13);
+    border-color:rgba(235,94,40,.4);
+    color:#B8471C;font-weight:700;
+  }
+  .sep{color:rgba(235,94,40,.45);font-size:12px;font-weight:700;}
+  .path-note{font-size:12px;color:var(--muted);line-height:1.5;}
+  .path-note.err{color:#C44A1B;font-weight:600;}
+  .path-note.idle{color:#B9AC9C;}
+
+  /* ---------- options ---------- */
+  .options{
+    position:relative;z-index:1;
+    margin-top:16px;display:flex;flex-direction:column;gap:12px;
+  }
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .row label{font-size:12.5px;font-weight:600;color:#7A6A5C;min-width:96px;}
+
+  select{
+    appearance:none;-webkit-appearance:none;
+    font:inherit;font-size:12.8px;font-weight:600;color:var(--ink);
+    padding:9px 34px 9px 13px;
+    border-radius:12px;
+    border:1px solid rgba(235,94,40,.2);
+    background-color:rgba(255,255,255,.8);
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23EB5E28' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;
+    background-position:right 12px center;
+    background-size:11px;
+    cursor:pointer;outline:none;
+    transition:.18s;
+  }
+  select:hover{border-color:rgba(235,94,40,.4);}
+  select:focus{box-shadow:0 0 0 4px rgba(235,94,40,.13);}
+
+  .check{display:inline-flex;align-items:center;gap:9px;cursor:pointer;font-size:12.8px;color:#7A6A5C;font-weight:600;}
+  .check input{
+    appearance:none;-webkit-appearance:none;
+    width:19px;height:19px;border-radius:7px;
+    border:1px solid rgba(235,94,40,.35);
+    background:rgba(255,255,255,.85);
+    cursor:pointer;position:relative;transition:.18s;
+  }
+  .check input:checked{
+    background:linear-gradient(140deg,#F5763F,var(--orange));
+    border-color:var(--orange);
+    box-shadow:0 6px 14px -7px rgba(235,94,40,.9);
+  }
+  .check input:checked::after{
+    content:"";position:absolute;left:6px;top:2.5px;
+    width:5px;height:9px;
+    border:solid #fff;border-width:0 2px 2px 0;
+    transform:rotate(43deg);
+  }
+
+  /* ---------- actions ---------- */
+  .actions{
+    display:flex;gap:14px;flex-wrap:wrap;margin-top:24px;position:relative;z-index:1;
+  }
+  button.primary,button.secondary{
+    font:inherit;font-weight:700;font-size:15px;
+    border-radius:18px;cursor:pointer;
+    padding:17px 30px;
+    display:inline-flex;align-items:center;justify-content:center;gap:10px;
+    transition:transform .18s cubic-bezier(.2,.8,.3,1),box-shadow .18s,filter .18s;
+  }
+  .primary{
+    flex:1 1 300px;
+    border:none;color:#fff;
+    background:linear-gradient(135deg,#F4733F,var(--orange) 60%,#D94E1C);
+    box-shadow:
+      0 18px 34px -16px rgba(235,94,40,.95),
+      inset 0 1px 0 rgba(255,255,255,.4);
+  }
+  .primary:hover{transform:translateY(-2px);filter:saturate(1.08);
+    box-shadow:0 24px 42px -16px rgba(235,94,40,1),inset 0 1px 0 rgba(255,255,255,.45);}
+  .primary:active{transform:translateY(0) scale(.995);}
+
+  .secondary{
+    flex:0 1 auto;
+    border:1px solid rgba(235,94,40,.3);
+    color:var(--orange);
+    background:rgba(255,255,255,.6);
+    backdrop-filter:blur(16px) saturate(160%);
+    -webkit-backdrop-filter:blur(16px) saturate(160%);
+    box-shadow:0 14px 30px -20px rgba(90,45,20,.6),inset 0 1px 0 rgba(255,255,255,.9);
+  }
+  .secondary:hover{transform:translateY(-2px);background:rgba(255,255,255,.85);border-color:rgba(235,94,40,.55);}
+
+  .actions svg{width:17px;height:17px;}
+
+  footer{
+    margin-top:34px;text-align:center;font-size:12.2px;color:#A8998A;line-height:1.7;
+  }
+  footer kbd{
+    font-family:ui-monospace,Menlo,Consolas,monospace;
+    background:rgba(255,255,255,.85);
+    border:1px solid rgba(235,94,40,.2);
+    border-radius:7px;padding:2px 6px;font-size:11px;color:#B8471C;
+  }
+
+  /* ---------- toast ---------- */
+  .toast{
+    position:fixed;left:50%;bottom:30px;transform:translate(-50%,26px);
+    padding:13px 22px;border-radius:16px;
+    background:rgba(255,255,255,.75);
+    border:1px solid rgba(235,94,40,.35);
+    backdrop-filter:blur(20px) saturate(180%);
+    -webkit-backdrop-filter:blur(20px) saturate(180%);
+    color:#B8471C;font-size:13.4px;font-weight:650;
+    box-shadow:0 24px 44px -22px rgba(90,45,20,.7);
+    opacity:0;pointer-events:none;
+    transition:opacity .25s,transform .25s;
+    z-index:50;max-width:88vw;text-align:center;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0);}
+
+  ::-webkit-scrollbar{width:11px;height:11px;}
+  ::-webkit-scrollbar-thumb{background:rgba(235,94,40,.3);border-radius:99px;border:3px solid transparent;background-clip:content-box;}
+  ::-webkit-scrollbar-thumb:hover{background:rgba(235,94,40,.55);background-clip:content-box;}
+  ::-webkit-scrollbar-track{background:transparent;}
+</style>
+</head>
+<body>
+
+<div class="blobs">
+  <div class="blob b1"></div>
+  <div class="blob b2"></div>
+  <div class="blob b3"></div>
+</div>
+<div class="grid-fade"></div>
+
+<main class="shell">
+  <header>
+    <div class="badge"><span class="dot"></span> ready</div>
+    <h1>Path<span>Drop</span></h1>
+    <p class="sub">
+      Paste your code, type the Windows file path it belongs to, and drop out a
+      perfectly-named file ready to commit. Nothing is uploaded — everything happens in your browser.
+    </p>
+  </header>
+
+  <div class="grid">
+
+    <!-- ── 01 code ───────────────────────────────── -->
+    <section class="card">
+      <div class="card-head">
+        <span class="step">01</span>
+        <h2>Paste your code</h2>
+        <span class="spacer"></span>
+        <button class="ghost" id="clearBtn" type="button">Clear</button>
+      </div>
+
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocorrect="off"
+        placeholder="// Paste anything here — file contents are kept byte-for-byte."></textarea>
+
+      <div class="meta" id="codeMeta"><span><b>0</b> lines</span><span>·</span><span><b>0</b> chars</span><span>·</span><span><b>0 B</b></span></div>
+    </section>
+
+    <!-- ── 02 path ───────────────────────────────── -->
+    <section class="card">
+      <div class="card-head">
+        <span class="step">02</span>
+        <h2>File path</h2>
+      </div>
+
+      <input type="text" id="path" spellcheck="false" autocapitalize="off" autocorrect="off"
+             placeholder="src\components\Button.tsx" />
+
+      <div class="hint">
+        Windows paths work as-is. Drive letters (<code>C:\</code>), forward slashes and
+        leading backslashes are normalized automatically.
+      </div>
+
+      <div class="preview" id="preview"></div>
+
+      <div class="options">
+        <div class="row">
+          <label for="eol">Line endings</label>
+          <select id="eol">
+            <option value="asis">Keep as-is</option>
+            <option value="lf">LF — GitHub default</option>
+            <option value="crlf">CRLF — Windows</option>
+          </select>
+        </div>
+        <div class="row">
+          <label class="check" for="trailing">
+            <input type="checkbox" id="trailing" />
+            Ensure trailing newline
+          </label>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ── actions ────────────────────────────────── -->
+  <div class="actions">
+    <button class="primary" id="downloadBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/>
+      </svg>
+      Download file
+    </button>
+
+    <button class="secondary" id="saveBtn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+      </svg>
+      Save into repo folder…
+    </button>
+  </div>
+
+  <footer>
+    Tip: press <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd> to download instantly.<br />
+    “Save into repo folder” writes the file at its real nested path (Chrome / Edge).
+  </footer>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const codeEl    = document.getElementById("code");
+  const pathEl    = document.getElementById("path");
+  const previewEl = document.getElementById("preview");
+  const metaEl    = document.getElementById("codeMeta");
+  const eolEl     = document.getElementById("eol");
+  const trailEl   = document.getElementById("trailing");
+  const downloadBtn = document.getElementById("downloadBtn");
+  const saveBtn     = document.getElementById("saveBtn");
+  const clearBtn    = document.getElementById("clearBtn");
+  const toastEl     = document.getElementById("toast");
+
+  const INVALID_CHARS = /[<>:"|?*\x00-\x1F]/;
+  const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+  /* ────────────────────────── helpers ────────────────────────── */
+
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+
+  let toastTimer;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 3000);
+  }
+
+  /* ─────────────────────── path parsing ──────────────────────── */
+
+  function parsePath(raw) {
+    const trimmed = (raw || "").trim();
+    if (!trimmed) return { ok: false, msg: "Waiting for a file path…" };
+
+    let s = trimmed.replace(/\//g, "\\");   // normalize separators
+    s = s.replace(/^[a-zA-Z]:/, "");        // drop drive letter  C:
+    s = s.replace(/^\\+/, "");              // drop leading slashes
+    s = s.replace(/\\+$/, "");              // drop trailing slashes
+
+    if (!s) return { ok: false, msg: "The path needs a file name." };
+
+    const parts = s.split("\\").filter((p) => p.length > 0);
+    if (!parts.length) return { ok: false, msg: "The path needs a file name." };
+
+    const file = parts.pop();
+
+    // validate every segment
+    for (const seg of parts) {
+      if (INVALID_CHARS.test(seg)) return { ok: false, msg: `“${seg}” contains characters Windows doesn’t allow.` };
+    }
+    if (INVALID_CHARS.test(file)) {
+      return { ok: false, msg: "The file name contains characters Windows doesn’t allow." };
+    }
+    if (RESERVED.test(file)) {
+      return { ok: false, msg: `“${file}” is a reserved Windows file name.` };
+    }
+    if (/[. ]$/.test(file)) {
+      return { ok: false, msg: "File names can’t end with a dot or a space." };
+    }
+
+    const dot = file.lastIndexOf(".");
+    const ext = dot > 0 ? file.slice(dot + 1) : "";
+
+    return {
+      ok: true,
+      folders: parts,
+      file,
+      ext,
+      dir: parts.join("\\"),
+      rel: [...parts, file].join("/"),
+    };
+  }
+
+  /* ────────────────────── content building ───────────────────── */
+
+  function buildContent() {
+    let text = codeEl.value;
+    const mode = eolEl.value;
+
+    if (mode !== "asis") {
+      text = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      if (mode === "crlf") text = text.replace(/\n/g, "\r\n");
+    }
+
+    if (trailEl.checked) {
+      const nl = mode === "crlf" ? "\r\n" : "\n";
+      if (!text.endsWith("\n")) text += nl;
+    }
+    return text;
+  }
+
+  /* ───────────────────────── rendering ───────────────────────── */
+
+  function updateMeta() {
+    const v = codeEl.value;
+    const lines = v.length === 0 ? 0 : v.split("\n").length;
+    const chars = v.length;
+    const bytes = new TextEncoder().encode(v).length;
+    const fmt = (n) => n.toLocaleString("en-US");
+    const size = bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+    metaEl.innerHTML =
+      `<span><b>${fmt(lines)}</b> lines</span><span>·</span>` +
+      `<span><b>${fmt(chars)}</b> chars</span><span>·</span>` +
+      `<span><b>${size}</b></span>`;
+  }
+
+  function renderPreview() {
+    const info = parsePath(pathEl.value);
+    pathEl.classList.toggle("invalid", !info.ok && pathEl.value.trim().length > 0);
+
+    if (!info.ok) {
+      previewEl.innerHTML = `<div class="path-note ${pathEl.value.trim() ? "err" : "idle"}">${esc(info.msg)}</div>`;
+      return null;
+    }
+
+    const chips = [];
+    if (info.folders.length === 0) {
+      chips.push('<span class="crumb root">root</span>');
+    } else {
+      info.folders.forEach((f) => chips.push(`<span class="crumb">${esc(f)}</span>`));
+    }
+    chips.push(`<span class="crumb file">${esc(info.file)}</span>`);
+
+    const folderCount = info.folders.length;
+    const detail = [
+      folderCount === 0 ? "saved at root" : `${folderCount} folder${folderCount > 1 ? "s" : ""} deep`,
+      info.ext ? `.${info.ext}` : "no extension",
+    ].join(" · ");
+
+    previewEl.innerHTML =
+      `<div class="crumbs">${chips.join('<span class="sep">›</span>')}</div>` +
+      `<div class="path-note">${esc(detail)}</div>`;
+
+    return info;
+  }
+
+  /* ───────────────────────── download ────────────────────────── */
+
+  function doDownload() {
+    const info = renderPreview();
+    if (!info) { toast("Add a valid file path first."); return; }
+    if (codeEl.value.length === 0) { toast("Paste some code first."); return; }
+
+    const content = buildContent();
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = info.file;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(`Downloading ${info.file}`);
+  }
+
+  /* ─────────────────── save into a real folder ───────────────── */
+
+  async function saveIntoFolder() {
+    const info = renderPreview();
+    if (!info) { toast("Add a valid file path first."); return; }
+    if (codeEl.value.length === 0) { toast("Paste some code first."); return; }
+
+    try {
+      const root = await window.showDirectoryPicker({ mode: "readwrite" });
+
+      let dir = root;
+      for (const seg of info.folders) {
+        dir = await dir.getDirectoryHandle(seg, { create: true });
+      }
+
+      const handle = await dir.getFileHandle(info.file, { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(new Blob([buildContent()], { type: "text/plain;charset=utf-8" }));
+      await writable.close();
+
+      toast(`Saved → ${info.rel}`);
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      toast("Couldn’t write the file: " + (err && err.message ? err.message : "unknown error"));
+    }
+  }
+
+  /* ───────────────────────── events ──────────────────────────── */
+
+  codeEl.addEventListener("input", updateMeta);
+  pathEl.addEventListener("input", renderPreview);
+
+  downloadBtn.addEventListener("click", doDownload);
+  saveBtn.addEventListener("click", saveIntoFolder);
+
+  clearBtn.addEventListener("click", () => {
+    codeEl.value = "";
+    updateMeta();
+    codeEl.focus();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      doDownload();
+    }
+  });
+
+  // Ctrl/Cmd+S → download
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      doDownload();
+    }
+  });
+
+  /* ───────────────────────── init ────────────────────────────── */
+
+  if (!("showDirectoryPicker" in window)) {
+    saveBtn.remove(); // not supported in this browser
+  }
+
+  updateMeta();
+  renderPreview();
+})();
+</script>
+</body>
+</html>
